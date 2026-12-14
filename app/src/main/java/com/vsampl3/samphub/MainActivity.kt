@@ -102,6 +102,8 @@ class MainActivity : ComponentActivity() {
                             requestMethod = "GET"
                             setRequestProperty("Cache-Control", "no-cache, no-store")
                             setRequestProperty("Pragma", "no-cache")
+                            // Keep downloaded bytes consistent with the manifest size.
+                            setRequestProperty("Accept-Encoding", "identity")
                         }
                         try {
                             if (connection.responseCode !in 200..299) error("Download failed for $relativePath: HTTP ${connection.responseCode}")
@@ -109,7 +111,9 @@ class MainActivity : ComponentActivity() {
                         } finally {
                             connection.disconnect()
                         }
-                        if (temporary.length() != expectedSize) error("Size verification failed for $relativePath.")
+                        if (temporary.length() != expectedSize) {
+                            error("Size verification failed for $relativePath. Expected: $expectedSize bytes; received: ${temporary.length()} bytes.")
+                        }
                         if (sha256(temporary) != expectedHash) error("SHA-256 verification failed for $relativePath.")
                         if (destination.exists() && !destination.delete()) error("Cannot replace $relativePath.")
                         if (!temporary.renameTo(destination)) error("Cannot finalize $relativePath.")
