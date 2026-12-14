@@ -14,8 +14,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONObject
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 
 private const val MANIFEST_URL = "https://raw.githubusercontent.com/vSampL3/Samlp/main/manifest.json"
 private val HubBackground = Color(0xFF080D18)
@@ -25,7 +27,7 @@ private val HubMuted = Color(0xFF9AAAC1)
 
 class MainActivity : ComponentActivity() {
     private var status by mutableStateOf("NOT CHECKED")
-    private var detail by mutableStateOf("Tap the button to check the update server.")
+    private var detail by mutableStateOf("Tap the button to check and download managed test files.")
     private var checking by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -41,39 +43,112 @@ class MainActivity : ComponentActivity() {
         if (checking) return
         checking = true
         status = "CHECKING"
-        detail = "Connecting to the update server..."
+        detail = "Reading update manifest..."
         Thread {
-            var connection: HttpURLConnection? = null
             try {
-                connection = (URL(MANIFEST_URL).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = 15000
-                    readTimeout = 15000
-                    setRequestProperty("Accept", "application/json")
-                    setRequestProperty("Cache-Control", "no-cache")
-                }
-                val code = connection.responseCode
-                if (code !in 200..299) error("Update server returned HTTP $code")
-                val body = connection.inputStream.bufferedReader().use { it.readText() }
-                val manifest = JSONObject(body)
+                val manifestText = downloadText(MANIFEST_URL)
+                val manifest = JSONObject(manifestText)
                 val version = manifest.optString("version", "")
-                val files = manifest.optJSONArray("files")
-                if (version.isBlank() || files == null) error("The update manifest is invalid.")
+                val files = manifest.optJSONArray("files") ?: error("Manifest has no files array.")
+                if (version.isBlank()) error("Manifest version is missing.")
+
+                val managedRoot = File(filesDir, "managed").canonicalFile
+                if (!managedRoot.exists() && !managedRoot.mkdirs()) error("Cannot create managed files directory.")
+
+                var downloaded = 0
+                var unchanged = 0
+                for (index in 0 until files.length()) {
+                    val item = files.getJSONObject(index)
+                    val relativePath = item.getString("path")
+                    val url = item.getString("url")
+                    val expectedHash = item.getString("sha256").lowercase()
+                    val expectedSize = item.getLong("size")
+
+                    val destination = File(managedRoot, relativePath).canonicalFile
+                    if (!destination.toPath().startsWith(managedRoot.toPath())) {
+                        error("Unsafe file path in manifest.")
+                    }
+                    if (!url.startsWith("https://")) error("Only HTTPS file URLs are allowed.")
+                    if (!expectedHash.matches(Regex("[a-f0-9]{64}"))) error("Invalid SHA-256 for $relativePath.")
+
+                    if (destination.isFile &&
+                        destination.length() == expectedSize &&
+                        sha256(destination) == expectedHash
+                    ) {
+                        unchanged++
+                        continue
+                    }
+
+                    destination.parentFile?.let {
+                        if (!it.exists() && !it.mkdirs()) error("Cannot create folder for $relativePath.")
+                    }
+                    val temporary = File(destination.parentFile, destination.name + ".part")
+                    try {
+                        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                            connectTimeout = 20000
+                            readTimeout = 30000
+                            requestMethod = "GET"
+                        }
+                        try {
+                            if (connection.responseCode !in 200..299) error("Download failed for $relativePath: HTTP ${connection.responseCode}")
+                            connection.inputStream.use { input ->
+                                temporary.outputStream().use { output -> input.copyTo(output) }
+                            }
+                        } finally {
+                            connection.disconnect()
+                        }
+                        if (temporary.length() != expectedSize) error("Size verification failed for $relativePath.")
+                        if (sha256(temporary) != expectedHash) error("SHA-256 verification failed for $relativePath.")
+                        if (destination.exists() && !destination.delete()) error("Cannot replace $relativePath.")
+                        if (!temporary.renameTo(destination)) error("Cannot finalize $relativePath.")
+                        downloaded++
+                    } finally {
+                        if (temporary.exists()) temporary.delete()
+                    }
+                }
+
                 runOnUiThread {
-                    status = "SERVER ONLINE"
-                    detail = "Manifest v" + version + " received. " + files.length() + " managed mod files are published. Local file comparison is the next step."
+                    status = "FILES VERIFIED"
+                    detail = "Manifest v$version: $downloaded downloaded, $unchanged already valid. Files are stored in the app-managed test folder, not the GTA game folder."
                     checking = false
                 }
             } catch (error: Exception) {
                 runOnUiThread {
                     status = "CHECK FAILED"
-                    detail = error.message ?: "Could not contact the update server."
+                    detail = error.message ?: "Update check failed."
                     checking = false
                 }
-            } finally {
-                connection?.disconnect()
             }
         }.start()
+    }
+
+    private fun downloadText(url: String): String {
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15000
+            readTimeout = 15000
+            requestMethod = "GET"
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("Cache-Control", "no-cache")
+        }
+        return try {
+            if (connection.responseCode !in 200..299) error("Manifest request failed: HTTP ${connection.responseCode}")
+            connection.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(8192)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 }
 
@@ -97,14 +172,14 @@ private fun LauncherHome(status: String, detail: String, checking: Boolean, onCh
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("UPDATE SERVER", color = HubMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        Text(status, color = if (status == "SERVER ONLINE") Color(0xFF4ADE80) else if (status == "CHECK FAILED") Color(0xFFFF7777) else Color(0xFFFFC857), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(status, color = if (status == "FILES VERIFIED") Color(0xFF4ADE80) else if (status == "CHECK FAILED") Color(0xFFFF7777) else Color(0xFFFFC857), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
-                    Text(if (checking) "Checking for updates..." else "Update service status", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text(if (checking) "Checking and downloading..." else "Update service status", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                     Text(detail, color = HubMuted, fontSize = 12.sp)
                 }
             }
             Button(onClick = onCheck, enabled = !checking, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = HubBlue)) {
-                Text(if (checking) "CHECKING..." else "CHECK FOR UPDATES", fontWeight = FontWeight.Bold)
+                Text(if (checking) "WORKING..." else "CHECK FOR UPDATES", fontWeight = FontWeight.Bold)
             }
             Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.BottomCenter) {
                 Text("SA-MP 0.3.7 R2 • CLIENT INTEGRATION PENDING", color = HubMuted, fontSize = 10.sp, letterSpacing = 1.sp)
