@@ -18,10 +18,13 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import android.util.Base64
 
-// Change this cache-busting value whenever publishing a new manifest.
-private const val MANIFEST_URL = "https://raw.githubusercontent.com/vSampL3/Samlp/main/manifest.json"
-private fun currentManifestUrl() = "$MANIFEST_URL?cacheBust=${System.currentTimeMillis()}"
+// Read the manifest through GitHub's Contents API, not raw.githubusercontent.com.
+private const val MANIFEST_API_URL = "https://api.github.com/repos/vSampL3/Samlp/contents/manifest.json?ref=main"
+private fun currentManifestUrl() = "$MANIFEST_API_URL&cacheBust=${System.currentTimeMillis()}"
+private fun cacheBusted(url: String): String =
+    url + (if (url.contains("?")) "&" else "?") + "hub_cache=${System.currentTimeMillis()}"
 private val HubBackground = Color(0xFF080D18)
 private val HubSurface = Color(0xFF121C2D)
 private val HubBlue = Color(0xFF2785FF)
@@ -48,7 +51,11 @@ class MainActivity : ComponentActivity() {
         detail = "Reading update manifest..."
         Thread {
             try {
-                val manifestText = downloadText(currentManifestUrl())
+                val apiResponse = JSONObject(downloadText(currentManifestUrl()))
+                if (apiResponse.optString("encoding") != "base64") error("GitHub did not return a Base64 manifest.")
+                val encodedManifest = apiResponse.optString("content", "").replace("\\n", "")
+                if (encodedManifest.isBlank()) error("GitHub returned an empty manifest.")
+                val manifestText = String(Base64.decode(encodedManifest, Base64.DEFAULT), Charsets.UTF_8)
                 val manifest = JSONObject(manifestText)
                 val version = manifest.optString("version", "")
                 val files = manifest.optJSONArray("files") ?: error("Manifest has no files array.")
@@ -59,6 +66,7 @@ class MainActivity : ComponentActivity() {
 
                 var downloaded = 0
                 var unchanged = 0
+                val fileReport = mutableListOf<String>()
                 for (index in 0 until files.length()) {
                     val item = files.getJSONObject(index)
                     val relativePath = item.getString("path")
@@ -71,8 +79,15 @@ class MainActivity : ComponentActivity() {
                     if (!url.startsWith("https://")) error("Only HTTPS file URLs are allowed.")
                     if (!expectedHash.matches(Regex("[a-f0-9]{64}"))) error("Invalid SHA-256 for $relativePath.")
 
-                    if (destination.isFile && destination.length() == expectedSize && sha256(destination) == expectedHash) {
+                    val localState = when {
+                        !destination.isFile -> "MISSING"
+                        destination.length() != expectedSize -> "SIZE MISMATCH"
+                        sha256(destination) != expectedHash -> "OUTDATED"
+                        else -> "CURRENT"
+                    }
+                    if (localState == "CURRENT") {
                         unchanged++
+                        fileReport += "CURRENT • $relativePath"
                         continue
                     }
 
@@ -81,7 +96,7 @@ class MainActivity : ComponentActivity() {
                     }
                     val temporary = File(destination.parentFile, destination.name + ".part")
                     try {
-                        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                        val connection = (URL(cacheBusted(url)).openConnection() as HttpURLConnection).apply {
                             connectTimeout = 20000
                             readTimeout = 30000
                             requestMethod = "GET"
@@ -99,6 +114,7 @@ class MainActivity : ComponentActivity() {
                         if (destination.exists() && !destination.delete()) error("Cannot replace $relativePath.")
                         if (!temporary.renameTo(destination)) error("Cannot finalize $relativePath.")
                         downloaded++
+                        fileReport += "UPDATED • $relativePath"
                     } finally {
                         if (temporary.exists()) temporary.delete()
                     }
@@ -106,7 +122,7 @@ class MainActivity : ComponentActivity() {
 
                 runOnUiThread {
                     status = "FILES VERIFIED"
-                    detail = "Manifest v$version: $downloaded downloaded, $unchanged already valid. Files are stored in the app-managed test folder, not the GTA game folder."
+                    detail = "SERVER MANIFEST: v$version\\nREMOTE FILES: ${files.length()}\\nDOWNLOADED: $downloaded\\nALREADY CURRENT: $unchanged\\n\\n${fileReport.joinToString("\\n")}\\n\\nLocal files are checked by size + SHA-256. Stored in the app-managed folder, not the GTA game folder."
                     checking = false
                 }
             } catch (error: Exception) {
@@ -124,9 +140,12 @@ class MainActivity : ComponentActivity() {
             connectTimeout = 15000
             readTimeout = 15000
             requestMethod = "GET"
-            setRequestProperty("Accept", "application/json")
-            setRequestProperty("Cache-Control", "no-cache, no-store")
+            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+            setRequestProperty("User-Agent", "SA-MP-HUB-Android")
+            setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0")
             setRequestProperty("Pragma", "no-cache")
+            useCaches = false
         }
         return try {
             if (connection.responseCode !in 200..299) error("Manifest request failed: HTTP ${connection.responseCode}")
