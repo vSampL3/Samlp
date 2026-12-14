@@ -1,1 +1,1 @@
-SA-MP Hub managed-file download test
+SA-MP Hub managed-file download test - revision 2
