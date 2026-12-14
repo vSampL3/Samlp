@@ -19,7 +19,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 
-private const val MANIFEST_URL = "https://raw.githubusercontent.com/vSampL3/Samlp/main/manifest.json"
+// Change this cache-busting value whenever publishing a new manifest.
+private const val MANIFEST_URL = "https://raw.githubusercontent.com/vSampL3/Samlp/main/manifest.json?release=0.1.1-fix1"
 private val HubBackground = Color(0xFF080D18)
 private val HubSurface = Color(0xFF121C2D)
 private val HubBlue = Color(0xFF2785FF)
@@ -65,16 +66,11 @@ class MainActivity : ComponentActivity() {
                     val expectedSize = item.getLong("size")
 
                     val destination = File(managedRoot, relativePath).canonicalFile
-                    if (!destination.toPath().startsWith(managedRoot.toPath())) {
-                        error("Unsafe file path in manifest.")
-                    }
+                    if (!destination.toPath().startsWith(managedRoot.toPath())) error("Unsafe file path in manifest.")
                     if (!url.startsWith("https://")) error("Only HTTPS file URLs are allowed.")
                     if (!expectedHash.matches(Regex("[a-f0-9]{64}"))) error("Invalid SHA-256 for $relativePath.")
 
-                    if (destination.isFile &&
-                        destination.length() == expectedSize &&
-                        sha256(destination) == expectedHash
-                    ) {
+                    if (destination.isFile && destination.length() == expectedSize && sha256(destination) == expectedHash) {
                         unchanged++
                         continue
                     }
@@ -88,12 +84,12 @@ class MainActivity : ComponentActivity() {
                             connectTimeout = 20000
                             readTimeout = 30000
                             requestMethod = "GET"
+                            setRequestProperty("Cache-Control", "no-cache, no-store")
+                            setRequestProperty("Pragma", "no-cache")
                         }
                         try {
                             if (connection.responseCode !in 200..299) error("Download failed for $relativePath: HTTP ${connection.responseCode}")
-                            connection.inputStream.use { input ->
-                                temporary.outputStream().use { output -> input.copyTo(output) }
-                            }
+                            connection.inputStream.use { input -> temporary.outputStream().use { output -> input.copyTo(output) } }
                         } finally {
                             connection.disconnect()
                         }
@@ -128,7 +124,8 @@ class MainActivity : ComponentActivity() {
             readTimeout = 15000
             requestMethod = "GET"
             setRequestProperty("Accept", "application/json")
-            setRequestProperty("Cache-Control", "no-cache")
+            setRequestProperty("Cache-Control", "no-cache, no-store")
+            setRequestProperty("Pragma", "no-cache")
         }
         return try {
             if (connection.responseCode !in 200..299) error("Manifest request failed: HTTP ${connection.responseCode}")
