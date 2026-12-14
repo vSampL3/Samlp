@@ -72,7 +72,6 @@ class MainActivity : ComponentActivity() {
                     val relativePath = item.getString("path")
                     val url = item.getString("url")
                     val expectedHash = item.getString("sha256").lowercase()
-                    val expectedSize = item.getLong("size")
 
                     val destination = File(managedRoot, relativePath).canonicalFile
                     if (!destination.toPath().startsWith(managedRoot.toPath())) error("Unsafe file path in manifest.")
@@ -81,7 +80,6 @@ class MainActivity : ComponentActivity() {
 
                     val localState = when {
                         !destination.isFile -> "MISSING"
-                        destination.length() != expectedSize -> "SIZE MISMATCH"
                         sha256(destination) != expectedHash -> "OUTDATED"
                         else -> "CURRENT"
                     }
@@ -110,9 +108,6 @@ class MainActivity : ComponentActivity() {
                             connection.inputStream.use { input -> temporary.outputStream().use { output -> input.copyTo(output) } }
                         } finally {
                             connection.disconnect()
-                        }
-                        if (temporary.length() != expectedSize) {
-                            error("Size verification failed for $relativePath. Expected: $expectedSize bytes; received: ${temporary.length()} bytes.")
                         }
                         if (sha256(temporary) != expectedHash) error("SHA-256 verification failed for $relativePath.")
                         if (destination.exists() && !destination.delete()) error("Cannot replace $relativePath.")
