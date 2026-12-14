@@ -20,7 +20,8 @@ import java.net.URL
 import java.security.MessageDigest
 
 // Change this cache-busting value whenever publishing a new manifest.
-private const val MANIFEST_URL = "https://raw.githubusercontent.com/vSampL3/Samlp/main/manifest.json?release=0.1.1-fix1"
+private const val MANIFEST_URL = "https://raw.githubusercontent.com/vSampL3/Samlp/main/manifest.json"
+private fun currentManifestUrl() = "$MANIFEST_URL?cacheBust=${System.currentTimeMillis()}"
 private val HubBackground = Color(0xFF080D18)
 private val HubSurface = Color(0xFF121C2D)
 private val HubBlue = Color(0xFF2785FF)
@@ -47,7 +48,7 @@ class MainActivity : ComponentActivity() {
         detail = "Reading update manifest..."
         Thread {
             try {
-                val manifestText = downloadText(MANIFEST_URL)
+                val manifestText = downloadText(currentManifestUrl())
                 val manifest = JSONObject(manifestText)
                 val version = manifest.optString("version", "")
                 val files = manifest.optJSONArray("files") ?: error("Manifest has no files array.")
