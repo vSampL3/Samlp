@@ -1,1 +1,1 @@
-SA-MP Hub managed-file download test - revision 2
+SA-MP Hub live update test - revision 3
