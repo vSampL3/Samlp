@@ -1,3 +1,3 @@
 SA-MP HUB UPDATE TEST
-Update number: 4
-Remote change check: AUTO UPDATE VERIFIED
+Update number: 5
+Remote change check: SIZE-FREE UPDATE VERIFIED
