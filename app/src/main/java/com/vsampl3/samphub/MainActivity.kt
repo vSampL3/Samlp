@@ -122,7 +122,7 @@ class MainActivity : ComponentActivity() {
 
                 runOnUiThread {
                     status = "FILES VERIFIED"
-                    detail = "SERVER MANIFEST: v$version\\nREMOTE FILES: ${files.length()}\\nDOWNLOADED: $downloaded\\nALREADY CURRENT: $unchanged\\n\\n${fileReport.joinToString("\\n")}\\n\\nLocal files are checked by size + SHA-256. Stored in the app-managed folder, not the GTA game folder."
+                    detail = "SERVER MANIFEST: v$version\nREMOTE FILES: ${files.length()}\nDOWNLOADED: $downloaded\nALREADY CURRENT: $unchanged\n\n${fileReport.joinToString("\n")}\n\nLocal files are checked by size + SHA-256. Stored in the app-managed folder, not the GTA game folder."
                     checking = false
                 }
             } catch (error: Exception) {
