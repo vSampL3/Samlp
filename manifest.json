@@ -1,11 +1,11 @@
 {
-  "version": "0.1.2",
+  "version": "0.1.3",
   "files": [
     {
       "path": "test-assets/launcher-test.txt",
       "url": "https://raw.githubusercontent.com/vSampL3/Samlp/main/test-assets/launcher-test.txt",
-      "size": 50,
-      "sha256": "19e795c5e0c36dbe4fa35ccddd3c5b59ff0d16f194c7dfc8838792c2f2d167f8"
+      "size": 40,
+      "sha256": "5d0abb76b0ea12fad4d6c6fe1bc1bdd86cffd4f3c0d22a79899cd96862275e69"
     }
   ]
 }
