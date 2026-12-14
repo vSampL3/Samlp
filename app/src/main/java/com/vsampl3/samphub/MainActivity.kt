@@ -101,7 +101,6 @@ class MainActivity : ComponentActivity() {
                             setRequestProperty("Cache-Control", "no-cache, no-store")
                             setRequestProperty("Pragma", "no-cache")
                             // Keep downloaded bytes consistent with the manifest size.
-                            setRequestProperty("Accept-Encoding", "identity")
                         }
                         try {
                             if (connection.responseCode !in 200..299) error("Download failed for $relativePath: HTTP ${connection.responseCode}")
